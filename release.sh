@@ -2,9 +2,9 @@
 # Release flow: update Go -> build/test -> (only if OK) tag -> goreleaser release
 
 # Because the script now requires them, export all three before you run it:
-# export GITHUB_TOKEN=...
-# export GPG_FINGERPRINT="160A 79E7 0A3B 6CA2 9E52  BD09 66EC 348A 14A3 676B"
-# export GPG_PASSPHRASE=...
+# export GITHUB_TOKEN="..."
+# export GPG_FINGERPRINT="..."
+# export GPG_PASSPHRASE="..."
 # ./release.sh v0.0.12 "bug fixes"
 
 set -euo pipefail
@@ -14,10 +14,7 @@ TAG_MESSAGE="${2:-bug fixes}"
 
 cd "$(dirname "$0")"
 
-# The minimum permissions the GITHUB_TOKEN should have to run this are write:packages
-# export GITHUB_TOKEN="YOUR_GH_TOKEN"
-# export GPG_PASSPHRASE="YOUR_GPG_PASSPHRASE"
-# export GPG_FINGERPRINT="160A 79E7 0A3B 6CA2 9E52  BD09 66EC 348A 14A3 676B"
+
 : "${GITHUB_TOKEN:?export GITHUB_TOKEN first}"
 : "${GPG_FINGERPRINT:?export GPG_FINGERPRINT first}"
 : "${GPG_PASSPHRASE:?export GPG_PASSPHRASE first}"
