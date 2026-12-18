@@ -1,7 +1,12 @@
 #!/bin/bash
 # Release flow: update Go -> build/test -> (only if OK) tag -> goreleaser release
-# Usage: ./release.sh [version] [tag message]
-#   e.g. ./release.sh v0.0.12 "bug fixes"
+
+# Because the script now requires them, export all three before you run it:
+# export GITHUB_TOKEN=...
+# export GPG_FINGERPRINT="160A 79E7 0A3B 6CA2 9E52  BD09 66EC 348A 14A3 676B"
+# export GPG_PASSPHRASE=...
+# ./release.sh v0.0.12 "bug fixes"
+
 set -euo pipefail
 
 VERSION="${1:-v0.0.12}"
@@ -13,6 +18,17 @@ cd "$(dirname "$0")"
 # export GITHUB_TOKEN="YOUR_GH_TOKEN"
 # export GPG_PASSPHRASE="YOUR_GPG_PASSPHRASE"
 # export GPG_FINGERPRINT="160A 79E7 0A3B 6CA2 9E52  BD09 66EC 348A 14A3 676B"
+: "${GITHUB_TOKEN:?export GITHUB_TOKEN first}"
+: "${GPG_FINGERPRINT:?export GPG_FINGERPRINT first}"
+: "${GPG_PASSPHRASE:?export GPG_PASSPHRASE first}"
+
+# Fail early on a wrong passphrase/key (before any tag is created or pushed)
+echo "==> Checking GPG key/passphrase"
+if ! printf '%s' "${GPG_PASSPHRASE}" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 \
+        --local-user "${GPG_FINGERPRINT}" --detach-sign --output /dev/null /dev/null 2>/dev/null; then
+    echo "ERROR: GPG signing failed (check GPG_FINGERPRINT / GPG_PASSPHRASE)" >&2
+    exit 1
+fi
 
 # Fail early if the tag already exists (locally or on GitHub)
 if git rev-parse -q --verify "refs/tags/${VERSION}" >/dev/null \
