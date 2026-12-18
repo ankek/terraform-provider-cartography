@@ -1,6 +1,6 @@
 module github.com/ankek/terraform-provider-cartography
 
-go 1.25.1
+go 1.26.3
 
 require (
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.20.0
