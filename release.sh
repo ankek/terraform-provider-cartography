@@ -1,48 +1,72 @@
 #!/bin/bash
+# Release flow: update Go -> build/test -> (only if OK) tag -> goreleaser release
+# Usage: ./release.sh [version] [tag message]
+#   e.g. ./release.sh v0.0.12 "bug fixes"
+set -euo pipefail
 
-go mod init github.com/you/your-repo
+VERSION="${1:-v0.0.12}"
+TAG_MESSAGE="${2:-bug fixes}"
 
-goreleaser init
-
-# run a "local-only" release to see if it works using the release command:
-goreleaser release --snapshot --clean
-
-# verify your .goreleaser.yaml is valid by running the check command:
-
-goreleaser check
+cd "$(dirname "$0")"
 
 # The minimum permissions the GITHUB_TOKEN should have to run this are write:packages
 export GITHUB_TOKEN="YOUR_GH_TOKEN"
 export GPG_FINGERPRINT="YOUR_GPG_FINGERPRINT"
 export GPG_FINGERPRINT="160A 79E7 0A3B 6CA2 9E52  BD09 66EC 348A 14A3 676B"
 
+# Fail early if the tag already exists (locally or on GitHub)
+if git rev-parse -q --verify "refs/tags/${VERSION}" >/dev/null \
+   || git ls-remote --exit-code --tags origin "refs/tags/${VERSION}" >/dev/null 2>&1; then
+    echo "ERROR: tag ${VERSION} already exists" >&2
+    exit 1
+fi
 
-# create a tag and push it to GitHub:
-git tag -a v0.1.0 -m "First release"
-git push origin v0.1.0
+# ---------------------------------------------------------------------------
+# 1. Update Go: set go.mod to the installed Go version and refresh dependencies
+# ---------------------------------------------------------------------------
+GO_VERSION="$(go env GOVERSION | sed 's/^go//')"
+echo "==> Updating go.mod to Go ${GO_VERSION}"
+go mod edit -go="${GO_VERSION}"
+go mod tidy
+go mod verify
 
-# If you don't want to create a tag yet, you can also run GoReleaser without publishing based on the latest commit by using the --snapshot flag:
-goreleaser release --snapshot
+# ---------------------------------------------------------------------------
+# 2. Build & test (script stops here on any failure because of `set -e`)
+# ---------------------------------------------------------------------------
+echo "==> Building and testing"
+go vet ./...
+go test ./...
 
-# run GoReleaser at the root of your repository:
-
-goreleaser release
-
-# That's all it takes!
-# Dry run
-# Verify dependencies
-# check if you have every tool needed for the current configuration:
-
+# verify your .goreleaser.yaml is valid and every tool needed is available:
+goreleaser check
 goreleaser healthcheck
 
-# Build-only Mode
-# Build command will build the project:
-goreleaser build
+# Build-only mode for all targets (no tag required):
+goreleaser build --snapshot --clean
 
-# This can be useful as part of CI pipelines to verify the project builds without errors for all build targets.
-# Release Flags
-# Use the --skip=publish flag to skip publishing:
-goreleaser release --skip=publish
+# ---------------------------------------------------------------------------
+# 3. Build succeeded -> tag and release
+# ---------------------------------------------------------------------------
+# goreleaser release requires a clean working tree.
+# Step 1 may have changed go.mod/go.sum: build & test passed, so commit them here.
+if [[ -n "$(git status --porcelain -- go.mod go.sum)" ]]; then
+    echo "==> Committing go.mod/go.sum (Go ${GO_VERSION})"
+    git add -- go.mod go.sum
+    git commit -m "go: update to Go ${GO_VERSION}" -- go.mod go.sum
+fi
 
-# You can check the command line usage help here or with:
-# goreleaser --help
+# Anything else uncommitted is a manual change: refuse to release it untracked.
+if [[ -n "$(git status --porcelain)" ]]; then
+    echo "ERROR: working tree is not clean (commit or stash these changes first):" >&2
+    git status --short >&2
+    exit 1
+fi
+
+echo "==> Tagging ${VERSION}"
+git tag -a "${VERSION}" -m "${TAG_MESSAGE}"
+git push origin HEAD "${VERSION}"
+
+echo "==> Releasing ${VERSION}"
+goreleaser release --clean
+
+echo "==> Release ${VERSION} done"
